@@ -1,0 +1,52 @@
+name: 2016LYFE monitor
+on:
+  # schedule:   (turned on after the first test run)
+  #   - cron: "7 * * * *"     # quick search every hour
+  #   - cron: "17 17 * * *"   # full search daily, about 4am Sydney time
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "quick or full"
+        default: "full"
+permissions:
+  contents: write
+concurrency:
+  group: lyfe-monitor
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: sha256sum lyfe_monitor.py
+      - name: Search and post to Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          PROXY_SERVER: ${{ secrets.PROXY_SERVER }}
+          PROXY_USERNAME: ${{ secrets.PROXY_USERNAME }}
+          PROXY_PASSWORD: ${{ secrets.PROXY_PASSWORD }}
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+          PARALLEL_PAGES: "6"
+        run: |
+          if [ "${{ github.event.schedule }}" = "17 17 * * *" ] || [ "${{ inputs.mode }}" = "full" ]; then
+            python lyfe_monitor.py
+          else
+            python lyfe_monitor.py --quick
+          fi
+      - name: Remember what was already posted
+        if: always()
+        run: |
+          git config user.name "lyfe-monitor"
+          git config user.email "lyfe-monitor@users.noreply.github.com"
+          git add seen.json health.json 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -m "Update seen listings"
+            git pull --rebase
+            git push
+          fi
