@@ -101,17 +101,20 @@ SITES = [
      "item": r"grailed\.com/listings/\d+"},
     {"name": "Poshmark US", "url": "https://poshmark.com/search?query={q}&sort_by=added_desc",
      "item": r"poshmark\.com/listing/"},
-    {"name": "Poshmark AU", "url": "https://poshmark.com.au/search?query={q}&sort_by=added_desc",
-     "item": r"poshmark\.com\.au/listing/", "experimental": True},
     {"name": "Mercari", "url": "https://www.mercari.com/search/?keyword={q}&sortBy=2&itemStatuses=1",
      "item": r"mercari\.com/us/item/m\d+", "proxy": True},
+    # These three block cloud servers even through a residential proxy (tested Dec 2026),
+    # so they only run on a home PC. (Poshmark AU closed down in 2023.)
     {"name": "Gumtree AU", "url": "https://www.gumtree.com.au/s-{qdash}/k0?sort=date",
-     "item": r"gumtree\.com\.au/s-ad/", "proxy": True},
+     "item": r"gumtree\.com\.au/s-ad/", "home_only": True},
     {"name": "Carousell AU", "url": "https://www.carousell.com.au/search/{qpath}?sort_by=3",
-     "item": r"carousell\.com\.au/p/", "experimental": True},
+     "item": r"carousell\.com\.au/p/", "home_only": True, "experimental": True},
     {"name": "Etsy", "url": "https://www.etsy.com/search?q={q}&order=date_desc",
-     "item": r"etsy\.com/[a-z-]*/?listing/\d+", "experimental": True},
+     "item": r"etsy\.com/[a-z-]*/?listing/\d+", "home_only": True, "experimental": True},
 ]
+
+# Depop and Mercari only let US home internet through, so the proxy asks for US addresses.
+PROXY_COUNTRY = "us"
 
 # Sites marked "proxy" block cloud servers (GitHub). When PROXY_SERVER is set they
 # go through the residential proxy, which is billed per GB, so they only search
@@ -404,6 +407,8 @@ def plan_pages(terms):
     """Which (site, term, via) pages to load in the browser."""
     plan, notes = [], []
     for site in SITES:
+        if site.get("home_only") and ON_CLOUD:
+            continue  # blocks cloud servers even through the proxy
         if site.get("ebay_api"):
             if EBAY_CLIENT_ID and EBAY_CLIENT_SECRET:
                 continue  # handled by the official eBay API instead
@@ -450,8 +455,11 @@ async def search_everything(terms):
         await contexts["direct"].route("**/*", light)
         if PROXY_SERVER and any(via == "proxy" for _, _, via in plan):
             server = PROXY_SERVER if "://" in PROXY_SERVER else "http://" + PROXY_SERVER
+            user = PROXY_USERNAME
+            if user and PROXY_COUNTRY and "__cr." not in user:
+                user = f"{user}__cr.{PROXY_COUNTRY}"  # DataImpulse: pick the country in the user name
             contexts["proxy"] = await browser.new_context(
-                proxy={"server": server, "username": PROXY_USERNAME or None, "password": PROXY_PASSWORD or None}, **common)
+                proxy={"server": server, "username": user or None, "password": PROXY_PASSWORD or None}, **common)
             await contexts["proxy"].route("**/*", lightest)
 
         sem = asyncio.Semaphore(PARALLEL_PAGES)
