@@ -1,0 +1,79 @@
+name: Proxy test
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Try each site through the proxy several ways
+        env:
+          PROXY_SERVER: ${{ secrets.PROXY_SERVER }}
+          PROXY_USERNAME: ${{ secrets.PROXY_USERNAME }}
+          PROXY_PASSWORD: ${{ secrets.PROXY_PASSWORD }}
+        shell: python
+        run: |
+          import asyncio, os, re
+          from playwright.async_api import async_playwright
+          SITES = [
+            ("Depop", "us", "https://www.depop.com/search/?q=2016lyfe&sort=newlyListed", r"depop\.com/products/"),
+            ("Mercari", "us", "https://www.mercari.com/search/?keyword=2016lyfe&sortBy=2&itemStatuses=1", r"mercari\.com/us/item/m\d+"),
+            ("Gumtree AU", "au", "https://www.gumtree.com.au/s-2016lyfe/k0?sort=date", r"gumtree\.com\.au/s-ad/"),
+            ("Carousell AU", "au", "https://www.carousell.com.au/search/2016lyfe?sort_by=3", r"carousell\.com\.au/p/"),
+            ("Etsy", "us", "https://www.etsy.com/search?q=2016lyfe&order=date_desc", r"etsy\.com/[a-z-]*/?listing/\d+"),
+          ]
+          UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          TRACKER_RE = re.compile(r"google-analytics|googletagmanager|doubleclick|facebook\.net|hotjar|segment\.io|sentry|newrelic|optimizely|tiktok|snapchat|pinterest|bing\.com", re.I)
+          server = os.environ["PROXY_SERVER"]
+          server = server if "://" in server else "http://" + server
+          user, pw = os.environ["PROXY_USERNAME"], os.environ["PROXY_PASSWORD"]
+
+          async def lightest(route):
+              r = route.request
+              if r.resource_type in ("image", "media", "font", "stylesheet", "texttrack", "eventsource", "websocket", "manifest", "other") or TRACKER_RE.search(r.url):
+                  await route.abort()
+              else:
+                  await route.continue_()
+
+          async def light(route):
+              if route.request.resource_type in ("image", "media", "font"):
+                  await route.abort()
+              else:
+                  await route.continue_()
+
+          async def main():
+              rows = []
+              async with async_playwright() as p:
+                  b = await p.chromium.launch(headless=True, args=["--disable-blink-features=AutomationControlled"])
+                  for name, country, url, pat in SITES:
+                      for geo in ("any", country):
+                          for mode, handler in (("lightest", lightest), ("light", light)):
+                              u = user if geo == "any" else f"{user}__cr.{geo}"
+                              ctx = await b.new_context(user_agent=UA, locale="en-AU", viewport={"width": 1366, "height": 900},
+                                                        proxy={"server": server, "username": u, "password": pw})
+                              await ctx.route("**/*", handler)
+                              page = await ctx.new_page()
+                              status, title, n = "?", "", 0
+                              try:
+                                  r = await page.goto(url, wait_until="domcontentloaded", timeout=60000)
+                                  status = r.status if r else "?"
+                                  await page.wait_for_timeout(8000)
+                                  await page.mouse.wheel(0, 2500)
+                                  await page.wait_for_timeout(1500)
+                                  title = (await page.title())[:50]
+                                  hrefs = await page.eval_on_selector_all("a[href]", "els => els.map(e => e.href.split('?')[0])")
+                                  n = len({h for h in hrefs if re.search(pat, h, re.I)})
+                              except Exception as e:
+                                  title = f"ERROR {type(e).__name__}: {str(e)[:60]}"
+                              rows.append((name, geo, mode, n, status, title))
+                              print(f"{name:13s} ip={geo:4s} {mode:8s} listings={n:3d} http={status} title={title}", flush=True)
+                              await ctx.close()
+                  await b.close()
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+                  f.write("| Site | Proxy IP | Blocking | Listings | HTTP | Page title |\n|---|---|---|---|---|---|\n")
+                  for r in rows:
+                      f.write("| " + " | ".join(str(x).replace("|", "/") for x in r) + " |\n")
+          asyncio.run(main())
