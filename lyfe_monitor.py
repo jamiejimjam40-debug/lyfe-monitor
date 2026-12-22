@@ -136,14 +136,22 @@ BRAND_RE = re.compile(
 # Always dropped.
 EXCLUDE_RE = re.compile(
     r"\bstrip|nokia|\biso\b|in search of|looking for|\bwtb\b|want to buy|"
-    r"reprint|bootleg|fan[\s-]?made|\bcustom\b|inspired|replica|\bfake\b|not official|unofficial",
+    r"reprint|bootleg|fan[\s-]?made|\bcustom\b|inspired|replica|\bfake\b|not official|unofficial|"
+    # print-on-demand / knock-off wording
+    r"\by2k\b|\bstyle\b|\bvibes?\b|aesthetic|tribute|homage|parody|\bfan\s?art\b|for (all )?fans|gifts? for|music lovers|for underground|"
+    r"\bhot\s?(item|iteam|trending)|trending|high quality print|print on demand|\bdtg\b|"
+    r"\ball\s?sizes?\b|\bs\s?-\s?[2-6]xl\b|multiple sizes|\ball colou?rs\b",
     re.I,
 )
 
 ONLY_CLOTHING = True  # set False to also get CDs, posters, air fresheners, etc.
 NON_CLOTHING_RE = re.compile(
     r"\bcds?\b|vinyl|\blp\b|cassette|setlist|poster|sticker|freshener|lighter|ashtray|"
-    r"rolling tray|keychain|key chain|biodegradable|\bticket|flyer|lanyard|\bbag\b",
+    r"rolling tray|keychain|key chain|keyring|biodegradable|\bticket|flyer|lanyard|\bbag\b|"
+    r"\bpins?\b|\bbadges?\b|\bbuttons? pin|\bpatch(es)?\b|magnet|\bmugs?\b|\bcups?\b|phone case|"
+    r"necklace|pendant|\bchain\b|bracelet|\brings?\b|jewel|grinder|rolling paper|\bpapers\b|\btray\b|"
+    r"candle|tapestry|blanket|\bplush|figure|\bfigurine|art print|canvas|\bframed?\b|mouse\s?pad|"
+    r"\bcards?\b|polaroid|\bphoto|\bdiscs?\b",
     re.I,
 )
 
