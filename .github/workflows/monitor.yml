@@ -1,7 +1,10 @@
 name: 2016LYFE monitor
+# GitHub never fired the hourly schedule for this repo, so each run searches
+# once an hour for ~5 hours, then starts the next run itself. The schedule
+# stays as a backup in case the chain ever stops.
 on:
   schedule:
-    - cron: "23 * * * *"    # quick search every hour (at :23)
+    - cron: "23 * * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -9,13 +12,14 @@ on:
         default: "quick"
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: lyfe-monitor
   cancel-in-progress: false
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,7 +27,7 @@ jobs:
           python-version: "3.12"
       - run: pip install playwright && python -m playwright install --with-deps chromium
       - run: sha256sum lyfe_monitor.py
-      - name: Search and post to Discord
+      - name: Search every hour and post to Discord
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           PROXY_SERVER: ${{ secrets.PROXY_SERVER }}
@@ -33,19 +37,35 @@ jobs:
           EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
           PARALLEL_PAGES: "6"
         run: |
-          if [ "${{ inputs.mode }}" = "full" ]; then
-            python lyfe_monitor.py
-          else
-            python lyfe_monitor.py --quick
-          fi
-      - name: Remember what was already posted
-        if: always()
-        run: |
           git config user.name "lyfe-monitor"
           git config user.email "lyfe-monitor@users.noreply.github.com"
-          git add seen.json health.json 2>/dev/null || true
-          if ! git diff --cached --quiet; then
-            git commit -m "Update seen listings"
-            git pull --rebase
-            git push
+          for i in 1 2 3 4 5; do
+            start=$(date +%s)
+            git pull --rebase --quiet || true
+            if [ "${{ inputs.mode }}" = "full" ] && [ "$i" = "1" ]; then
+              python lyfe_monitor.py || true
+            else
+              python lyfe_monitor.py --quick || true
+            fi
+            git add seen.json health.json 2>/dev/null || true
+            if ! git diff --cached --quiet; then
+              git commit -m "Update seen listings" --quiet
+              git pull --rebase --quiet && git push --quiet || true
+            fi
+            [ "$i" = "5" ] && break
+            wait=$(( 3600 - ($(date +%s) - start) ))
+            [ "$wait" -gt 0 ] && sleep "$wait"
+          done
+      - name: Start the next run
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          busy=$(gh run list -R "${{ github.repository }}" --workflow monitor.yml --limit 20 \
+                   --json status -q '[.[] | select(.status != "completed")] | length')
+          if [ "$busy" -le 1 ]; then
+            gh workflow run monitor.yml -R "${{ github.repository }}" --ref main
+            echo "Next run started."
+          else
+            echo "Another run is already queued; not starting one."
           fi
