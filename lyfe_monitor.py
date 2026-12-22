@@ -43,7 +43,7 @@ PROFILE_DIR = HERE / "browser-profile"
 # Brand-name searches (always run, including --quick).
 BRAND_TERMS = [
     "2016lyfe", "2016 lyfe", "2016-lyfe", "smokedope2016", "smokedope 2016",
-    "smoke dope 2016", "smokedope", "sd2016", "smokedope2k16", "smokedope 2k16",
+    "smoke dope 2016", "smokedope", "smokedope2k16", "smokedope 2k16",
     # common misspellings sellers use
     "2016lyf", "2016lfye", "2016lyfee", "2016 life smokedope", "smokedope2015",
     "smokdope2016", "smokedop2016", "2016lyfe merch", "smokedope2016 merch",
@@ -120,7 +120,7 @@ PROXY_COUNTRY = "us"
 # go through the residential proxy, which is billed per GB, so they only search
 # these terms. At home (no proxy set) they go direct like every other site.
 PROXY_TERMS = [
-    "2016lyfe", "smokedope2016", "smokedope", "sd2016", "smokedope2k16",
+    "2016lyfe", "smokedope2016", "smokedope", "smokedope2k16", "2016lyfe merch",
     "2016lyfe zip", "2016lyfe tee", "2016lyfe uav", "2016lyfe camo", "smokedope2016 uav",
 ]
 
@@ -129,7 +129,7 @@ OFFICIAL_STORE_JSON = "https://2016lyfe.com/products.json"
 
 # A listing must mention the brand in its title/link.
 BRAND_RE = re.compile(
-    r"2016\s*[-_]?\s*l[yi]fe|2016\s*lyf|2016lfye|smoke\s*[-_]?\s*dope|smokedop|smokdope|sd\s?2016|2016\s*lyfee",
+    r"2016\s*[-_]?\s*l[yi]fe|2016\s*lyf|2016lfye|smoke\s*[-_]?\s*dope|smokedop|smokdope|2016\s*lyfee",
     re.I,
 )
 
@@ -138,7 +138,7 @@ EXCLUDE_RE = re.compile(
     r"\bstrip|nokia|\biso\b|in search of|looking for|\bwtb\b|want to buy|"
     r"reprint|bootleg|fan[\s-]?made|\bcustom\b|inspired|replica|\bfake\b|not official|unofficial|"
     # print-on-demand / knock-off wording
-    r"\by2k\b|\bstyle\b|\bvibes?\b|aesthetic|tribute|homage|parody|\bfan\s?art\b|for (all )?fans|gifts? for|music lovers|for underground|"
+    r"\by2k\b|\bstyle\b|\btype\b|\bvibes?\b|aesthetic|tribute|homage|parody|\bfan\s?art\b|for (all )?fans|gifts? for|music lovers|for underground|"
     r"\bhot\s?(item|iteam|trending)|trending|high quality print|print on demand|\bdtg\b|"
     r"\ball\s?sizes?\b|\bs\s?-\s?[2-6]xl\b|multiple sizes|\ball colou?rs\b",
     re.I,
