@@ -1,13 +1,12 @@
 name: 2016LYFE monitor
 on:
-  # schedule:   (turned on after the first test run)
-  #   - cron: "7 * * * *"     # quick search every hour
-  #   - cron: "17 17 * * *"   # full search daily, about 4am Sydney time
+  schedule:
+    - cron: "7 * * * *"     # quick search every hour
   workflow_dispatch:
     inputs:
       mode:
         description: "quick or full"
-        default: "full"
+        default: "quick"
 permissions:
   contents: write
 concurrency:
@@ -34,7 +33,7 @@ jobs:
           EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
           PARALLEL_PAGES: "6"
         run: |
-          if [ "${{ github.event.schedule }}" = "17 17 * * *" ] || [ "${{ inputs.mode }}" = "full" ]; then
+          if [ "${{ inputs.mode }}" = "full" ]; then
             python lyfe_monitor.py
           else
             python lyfe_monitor.py --quick
