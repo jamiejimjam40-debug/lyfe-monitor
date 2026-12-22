@@ -28,7 +28,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote_plus, urlsplit, unquote
 
@@ -409,6 +409,8 @@ PROXY_PASSWORD = os.environ.get("PROXY_PASSWORD", "").strip()
 EBAY_CLIENT_ID = os.environ.get("EBAY_CLIENT_ID", "").strip()
 EBAY_CLIENT_SECRET = os.environ.get("EBAY_CLIENT_SECRET", "").strip()
 ON_CLOUD = bool(os.environ.get("GITHUB_ACTIONS"))  # cloud servers get blocked by some sites
+EBAY_STATUS = "missing" if not (EBAY_CLIENT_ID and EBAY_CLIENT_SECRET) else "ok"  # set to "failed" if eBay refuses the keys
+EBAY_REMINDER_HOURS = 24  # how often Discord nags while eBay isn't linked
 TRACKER_RE = re.compile(r"google-analytics|googletagmanager|doubleclick|facebook\.net|hotjar|segment\.(io|com)|"
                         r"sentry|datadoghq|newrelic|tiktok|snapchat|pinterest|bing\.com|criteo|optimizely", re.I)
 
@@ -506,6 +508,8 @@ def ebay_api_search(terms, stats):
         with urllib.request.urlopen(req, timeout=20) as r:
             token = json.load(r)["access_token"]
     except Exception as e:
+        global EBAY_STATUS
+        EBAY_STATUS = f"failed ({str(e)[:80]})"
         log(f"  ! eBay API sign-in failed (check EBAY_CLIENT_ID / EBAY_CLIENT_SECRET): {e}")
         return []
     out = []
@@ -767,7 +771,44 @@ def check_health(webhook, stats):
         msg.append(f"✅ **Working again:** {', '.join(recovered)}")
     if msg:
         discord_post(webhook, {"content": "\n".join(msg)})
+    ebay_reminder(webhook, health)
     save_json(HEALTH_FILE, health)
+
+
+def ebay_reminder(webhook, health):
+    """On GitHub, eBay only works through its API. Remind in Discord once a day until the keys are added
+    (or while eBay refuses them), and say so once when eBay starts working."""
+    if not ON_CLOUD:
+        return  # on a home PC eBay is searched directly
+    state = health.setdefault("_ebay", {})
+    now = datetime.now(timezone.utc)
+    if EBAY_STATUS == "ok":
+        if state.get("status") not in (None, "ok"):
+            discord_post(webhook, {"content": "✅ **eBay is linked.** eBay AU, US, UK and CA are now searched every hour."})
+        state.clear()
+        state["status"] = "ok"
+        return
+    last = state.get("last_reminder")
+    try:
+        due = not last or now - datetime.fromisoformat(last) >= timedelta(hours=EBAY_REMINDER_HOURS) - timedelta(minutes=10)
+    except Exception:
+        due = True
+    state["status"] = EBAY_STATUS
+    if not due:
+        return
+    if EBAY_STATUS == "missing":
+        text = ("🔔 **Reminder: eBay isn't linked yet**, so eBay AU / US / UK / CA aren't being searched.\n"
+                "Once eBay approves your developer account:\n"
+                "1. developer.ebay.com → create a **Production** keyset\n"
+                "2. GitHub → lyfe-monitor repo → Settings → Secrets and variables → Actions\n"
+                "3. Add `EBAY_CLIENT_ID` = App ID and `EBAY_CLIENT_SECRET` = Cert ID\n"
+                f"_(This reminder repeats every {EBAY_REMINDER_HOURS} hours until eBay works.)_")
+    else:
+        text = (f"⚠️ **eBay keys are set but eBay refused them** - {EBAY_STATUS[7:-1] or 'sign-in failed'}.\n"
+                "Check `EBAY_CLIENT_ID` is the **App ID** and `EBAY_CLIENT_SECRET` is the **Cert ID** "
+                "from the **Production** keyset (not Sandbox).")
+    if discord_post(webhook, {"content": text}):
+        state["last_reminder"] = now.isoformat(timespec="seconds")
 
 
 if __name__ == "__main__":
