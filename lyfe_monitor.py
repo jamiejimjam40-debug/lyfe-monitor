@@ -365,8 +365,12 @@ def build_url(site, term):
 async def fetch_page(context, site, term, sem, stats):
     url = build_url(site, term)
     async with sem:
-        page = await context.new_page()
+        make_context = context if callable(context) else None  # proxy: a fresh browser per page
+        page = None
         try:
+            if make_context:
+                context = await make_context()
+            page = await context.new_page()
             await page.goto(url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_S * 1000)
             try:
                 await page.wait_for_function(
@@ -389,7 +393,13 @@ async def fetch_page(context, site, term, sem, stats):
                 log(f"  ! {site['name']} '{term}': {type(e).__name__}: {str(e)[:120]}")
             return []
         finally:
-            await page.close()
+            try:
+                if page:
+                    await page.close()
+                if make_context and not callable(context):
+                    await context.close()
+            except Exception:
+                pass
             await asyncio.sleep(random.uniform(0.5, 1.5))
 
 
@@ -458,9 +468,13 @@ async def search_everything(terms):
             user = PROXY_USERNAME
             if user and PROXY_COUNTRY and "__cr." not in user:
                 user = f"{user}__cr.{PROXY_COUNTRY}"  # DataImpulse: pick the country in the user name
-            contexts["proxy"] = await browser.new_context(
-                proxy={"server": server, "username": user or None, "password": PROXY_PASSWORD or None}, **common)
-            await contexts["proxy"].route("**/*", lightest)
+            proxy = {"server": server, "username": user or None, "password": PROXY_PASSWORD or None}
+
+            async def proxy_context():
+                ctx = await browser.new_context(proxy=proxy, **common)
+                await ctx.route("**/*", lightest)
+                return ctx
+            contexts["proxy"] = proxy_context
 
         sem = asyncio.Semaphore(PARALLEL_PAGES)
         tasks = [fetch_page(contexts[via], s, t, sem, stats) for s, t, via in plan]
