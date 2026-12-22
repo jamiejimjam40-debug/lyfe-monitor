@@ -1,0 +1,34 @@
+{
+ "Depop": {
+  "zero_runs": 0,
+  "last_links": 24
+ },
+ "Vinted US": {
+  "zero_runs": 0,
+  "last_links": 127
+ },
+ "Vinted UK": {
+  "zero_runs": 0,
+  "last_links": 14
+ },
+ "Vinted EU": {
+  "zero_runs": 0,
+  "last_links": 114
+ },
+ "Grailed": {
+  "zero_runs": 0,
+  "last_links": 34
+ },
+ "Poshmark US": {
+  "zero_runs": 0,
+  "last_links": 818
+ },
+ "Mercari": {
+  "zero_runs": 1,
+  "last_links": 0
+ },
+ "Gumtree AU": {
+  "zero_runs": 1,
+  "last_links": 0
+ }
+}
