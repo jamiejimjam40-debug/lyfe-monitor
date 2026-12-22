@@ -1,0 +1,60 @@
+name: Site test
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Load each site from GitHub's servers
+        shell: python
+        run: |
+          import asyncio, os, re
+          from playwright.async_api import async_playwright
+          SITES = [
+            ("Depop", "https://www.depop.com/search/?q=2016lyfe", r"depop\.com/products/"),
+            ("eBay US", "https://www.ebay.com/sch/i.html?_nkw=2016lyfe&_sop=10", r"ebay\.com/itm/\d{9,}"),
+            ("eBay AU", "https://www.ebay.com.au/sch/i.html?_nkw=2016lyfe&_sop=10", r"ebay\.com\.au/itm/\d{9,}"),
+            ("eBay UK", "https://www.ebay.co.uk/sch/i.html?_nkw=2016lyfe&_sop=10", r"ebay\.co\.uk/itm/\d{9,}"),
+            ("Vinted US", "https://www.vinted.com/catalog?search_text=2016lyfe", r"vinted\.com/items/\d+"),
+            ("Vinted UK", "https://www.vinted.co.uk/catalog?search_text=2016lyfe", r"vinted\.co\.uk/items/\d+"),
+            ("Grailed", "https://www.grailed.com/shop?query=2016lyfe", r"grailed\.com/listings/\d+"),
+            ("Poshmark", "https://poshmark.com/search?query=2016lyfe", r"poshmark\.com/listing/"),
+            ("Mercari", "https://www.mercari.com/search/?keyword=2016lyfe", r"mercari\.com/us/item/m\d+"),
+            ("Gumtree AU", "https://www.gumtree.com.au/s-2016lyfe/k0", r"gumtree\.com\.au/s-ad/"),
+            ("Carousell AU", "https://www.carousell.com.au/search/2016lyfe", r"carousell\.com\.au/p/"),
+          ]
+          UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          async def main():
+              rows = []
+              async with async_playwright() as p:
+                  b = await p.chromium.launch(headless=True, args=["--disable-blink-features=AutomationControlled"])
+                  ctx = await b.new_context(user_agent=UA, locale="en-AU", viewport={"width": 1366, "height": 900})
+                  for name, url, pat in SITES:
+                      page = await ctx.new_page()
+                      status, title, n = "?", "", 0
+                      try:
+                          r = await page.goto(url, wait_until="domcontentloaded", timeout=45000)
+                          status = r.status if r else "?"
+                          await page.wait_for_timeout(6000)
+                          for _ in range(2):
+                              await page.mouse.wheel(0, 2500)
+                              await page.wait_for_timeout(1000)
+                          title = (await page.title())[:60]
+                          hrefs = await page.eval_on_selector_all("a[href]", "els => els.map(e => e.href.split('?')[0])")
+                          n = len({h for h in hrefs if re.search(pat, h, re.I)})
+                      except Exception as e:
+                          title = f"ERROR {type(e).__name__}"
+                      verdict = "WORKS" if n > 0 else "BLOCKED or no results"
+                      rows.append((name, verdict, n, status, title))
+                      print(f"{name:13s} {verdict:22s} listings={n:3d} http={status} title={title}", flush=True)
+                      await page.close()
+                  await b.close()
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+                  f.write("| Site | Result | Listings found | HTTP | Page title |\n|---|---|---|---|---|\n")
+                  for r in rows:
+                      f.write("| " + " | ".join(str(x).replace("|", "/") for x in r) + " |\n")
+          asyncio.run(main())
