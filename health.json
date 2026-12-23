@@ -21,11 +21,11 @@
  },
  "Poshmark US": {
   "zero_runs": 0,
-  "last_links": 765
+  "last_links": 768
  },
  "Mercari": {
   "zero_runs": 0,
-  "last_links": 83
+  "last_links": 93
  },
  "Gumtree AU": {
   "zero_runs": 1,
@@ -40,14 +40,14 @@
  },
  "eBay AU": {
   "zero_runs": 0,
-  "last_links": 155
+  "last_links": 152
  },
  "eBay UK": {
   "zero_runs": 0,
-  "last_links": 166
+  "last_links": 167
  },
  "eBay CA": {
   "zero_runs": 0,
-  "last_links": 157
+  "last_links": 156
  }
 }
