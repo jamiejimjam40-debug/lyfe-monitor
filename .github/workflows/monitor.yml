@@ -1,23 +1,41 @@
 name: 2016LYFE monitor
-# GitHub never fired the hourly schedule for this repo, so each run searches
-# once an hour for ~5 hours, then starts the next run itself. The schedule
-# stays as a backup in case the chain ever stops.
+run-name: ${{ inputs.mode == 'list' && 'Show all listings' || '2016LYFE monitor' }}
+# Searches once an hour. Each run searches 5 times (an hour apart), then starts the
+# next run itself; the schedule is a backup in case that chain ever stops.
+# Run workflow -> "list" posts every listing currently for sale to Discord straight away.
 on:
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:
     inputs:
       mode:
-        description: "quick or full"
-        default: "quick"
+        description: "quick = search now, full = search every term, list = show all listings"
+        type: choice
+        options: [quick, full, list]
+        default: quick
 permissions:
   contents: write
   actions: write
-concurrency:
-  group: lyfe-monitor
-  cancel-in-progress: false
 jobs:
+  list:
+    if: inputs.mode == 'list'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Post every listing for sale to Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python lyfe_monitor.py --list
+
   run:
+    if: inputs.mode != 'list'
+    concurrency:
+      group: lyfe-monitor
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
@@ -62,7 +80,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           busy=$(gh run list -R "${{ github.repository }}" --workflow monitor.yml --limit 20 \
-                   --json status -q '[.[] | select(.status != "completed")] | length')
+                   --json status,displayTitle \
+                   -q '[.[] | select(.status != "completed" and .displayTitle != "Show all listings")] | length')
           if [ "$busy" -le 1 ]; then
             gh workflow run monitor.yml -R "${{ github.repository }}" --ref main
             echo "Next run started."
