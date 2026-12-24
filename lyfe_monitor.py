@@ -4,7 +4,7 @@
 
 Searches every term below on every site below (like a normal browser would),
 keeps only real 2016LYFE / Smokedope2016 clothing, drops striped and Nokia Angel
-items, and posts NEW listings (and price drops) to your Discord channel.
+items, and posts NEW listings and real price changes to your Discord channel.
 
   python lyfe_monitor.py --setup        save your webhook URL (asked once, hidden)
   python lyfe_monitor.py --test         send a test message to Discord
@@ -12,6 +12,7 @@ items, and posts NEW listings (and price drops) to your Discord channel.
   python lyfe_monitor.py --quick        brand-name terms only (much faster)
   python lyfe_monitor.py --dry-run      search and print, post nothing, save nothing
   python lyfe_monitor.py --no-backfill  first run: remember current listings without posting them
+  python lyfe_monitor.py --list         post every listing currently for sale (no searching)
 
 Needs: pip install playwright  &&  python -m playwright install chromium
 Edit the SETTINGS section to change terms, sites or filters.
@@ -281,7 +282,16 @@ def best_title(raw):
     return title or slug
 
 
-def parse_price(text):
+def parse_price(text, lowest=False):
+    if lowest:  # Depop/Vinted show "$80.00  $84.70" (price, then price + buyer fee) or a struck-out old price
+        found = PRICE_RE.findall(text)
+        if found:
+            sym = found[0][0]
+            nums = [(_num(n), n) for sy, n in found if sy == sym]
+            nums = [(v, n) for v, n in nums if v]
+            if nums:
+                v, n = min(nums)
+                return f"{sym}{n}", v
     m = PRICE_RE.search(text)
     if m:
         sym, num = m.groups()
@@ -340,7 +350,8 @@ def evaluate(site, raw):
     category, colour = categorize(name_blob)
     if WANTED_CATEGORIES and category not in WANTED_CATEGORIES:
         return None
-    price_text, price_num = parse_price(raw.get("card", "") + " " + raw.get("text", ""))
+    price_text, price_num = parse_price(raw.get("card", "") + " " + raw.get("text", ""),
+                                        lowest=site["name"].split()[0] in ("Depop", "Vinted"))
     if MAX_PRICE and price_num and price_num > MAX_PRICE:
         return None
     img = raw.get("img") or ""
@@ -649,6 +660,127 @@ def post_items(webhook, items, header):
         time.sleep(1.2)
 
 
+
+# ------------------------------------------------- new / price changes ---
+
+PRICE_CHANGE_MIN = 0.03   # ignore price moves under 3% (or under 1 unit)
+
+
+def currency(price_text):
+    m = re.match(r"[^\d]*", price_text or "")
+    return (m.group(0) if m else "").strip() or "?"
+
+
+def same_listing_key(it):
+    """Site + title + price: catches sellers deleting and re-posting the same item."""
+    title = re.sub(r"[^a-z0-9]+", " ", (it.get("title") or "").lower()).strip()
+    return f"{it.get('key', '').split(':')[0]}|{title}|{it.get('price') or ''}"
+
+
+def decide_posts(found, seen, now):
+    """Post only listings never seen before and real price changes.
+    Every price a listing has ever shown is remembered, so a price that flips back
+    and forth (e.g. with/without a site fee) is never announced twice."""
+    to_post = []
+    relists = {same_listing_key({**v, "key": k}) for k, v in seen.items()}
+    for key, it in found.items():
+        old = seen.get(key)
+        cur = currency(it["price"])
+        if old is None:
+            sk = same_listing_key(it)
+            if sk not in relists:          # not a re-post of something already shown
+                to_post.append({"item": it})
+                relists.add(sk)
+            hist = [it["price_num"]] if it["price_num"] else []
+            seen[key] = {"title": it["title"], "price": it["price"], "price_num": it["price_num"],
+                         "cur": cur, "hist": hist, "url": it["url"], "first_seen": now, "last_seen": now}
+            continue
+
+        new_p, old_p = it["price_num"], old.get("price_num")
+        hist = old.get("hist")
+        if hist is None:                   # saved before this version: learn quietly, no alert
+            hist = [p for p in (old_p, new_p) if p]
+        elif (new_p and old_p and cur == old.get("cur", cur)
+              and abs(new_p - old_p) >= max(1.0, PRICE_CHANGE_MIN * old_p)
+              and all(abs(new_p - h) > 0.01 for h in hist)):
+            arrow = "📉 Price drop" if new_p < old_p else "📈 Price up"
+            to_post.append({"item": it, "note": f"{arrow}: was {old.get('price')}"})
+        if new_p and all(abs(new_p - h) > 0.01 for h in hist):
+            hist = (hist + [new_p])[-20:]
+        old.update({"title": it["title"], "url": it["url"], "last_seen": now, "cur": cur, "hist": hist})
+        if new_p and cur == old.get("cur", cur):
+            old.update({"price": it["price"], "price_num": new_p})
+        elif not old.get("price"):
+            old.update({"price": it["price"], "price_num": new_p})
+    return to_post
+
+
+# --------------------------------------------------- show all listings ---
+
+LIST_MAX_AGE_H = 36   # a listing still counts as for sale if a search found it this recently
+
+
+def listing_ok(title):
+    return bool(BRAND_RE.search(title) and not EXCLUDE_RE.search(title)
+                and not (ONLY_CLOTHING and NON_CLOTHING_RE.search(title)))
+
+
+def show_all(webhook):
+    """Post every listing currently for sale, grouped by type, cheapest first."""
+    seen = load_json(SEEN_FILE, {})
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=LIST_MAX_AGE_H)
+    rows, dupes = {}, set()
+    for key, v in seen.items():
+        try:
+            if datetime.fromisoformat(v["last_seen"]) < cutoff:
+                continue
+        except Exception:
+            continue
+        if not listing_ok(v.get("title", "")):
+            continue
+        sk = same_listing_key({**v, "key": key})
+        if sk in dupes:
+            continue
+        dupes.add(sk)
+        cat = categorize(v["title"])
+        rows.setdefault(cat, []).append((v.get("price_num") or 0, v, key.split(":")[0]))
+    total = sum(len(r) for r in rows.values())
+    if not total:
+        discord_post(webhook, {"content": "📋 No listings found in the last day and a half."})
+        return
+    order = {name: i for i, (name, _, _) in enumerate(CATEGORIES)}
+    embeds = []
+    for (name, colour), items in sorted(rows.items(), key=lambda kv: order.get(kv[0][0], 99)):
+        lines = []
+        for _, v, site in sorted(items, key=lambda r: r[0]):
+            title = re.sub(r"^(about |over )?\d+\s+\w+\s+ago\s*(\([^)]*\))?\s*", "", v["title"], flags=re.I)
+            title = title.replace("[", "(").replace("]", ")")[:80]
+            lines.append(f"• [{title}]({v['url']}) - **{v.get('price') or '?'}** · {site}")
+        part, n = "", 1
+        for line in lines:
+            if len(part) + len(line) + 1 > 3900:
+                embeds.append({"title": f"{name} ({len(items)})" + (f" - part {n}" if n > 1 else ""),
+                               "description": part, "color": colour})
+                part, n = "", n + 1
+            part += line + "\n"
+        embeds.append({"title": f"{name} ({len(items)})" + (f" - part {n}" if n > 1 else ""),
+                       "description": part, "color": colour})
+    first = True
+    batch, size = [], 0
+    for e in embeds + [None]:
+        if e is None or (batch and (size + len(e["description"]) > 5500 or len(batch) == 10)):
+            payload = {"embeds": batch}
+            if first:
+                payload["content"] = f"📋 **All {total} 2016LYFE listings for sale right now**"
+                first = False
+            discord_post(webhook, payload)
+            time.sleep(1.2)
+            batch, size = [], 0
+        if e is not None:
+            batch.append(e)
+            size += len(e["description"]) + len(e["title"])
+    log(f"Posted {total} listings to Discord.")
+
 # ----------------------------------------------------------------- main ---
 
 def setup():
@@ -668,6 +800,7 @@ def main():
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--no-backfill", action="store_true")
+    ap.add_argument("--list", action="store_true", help="post every listing currently for sale")
     args = ap.parse_args()
 
     if args.setup:
@@ -676,6 +809,9 @@ def main():
     webhook = os.environ.get("DISCORD_WEBHOOK_URL", "").strip() or load_json(CONFIG_FILE, {}).get("webhook_url")
     if not webhook and not args.dry_run:
         sys.exit("No webhook saved yet. Run:  python lyfe_monitor.py --setup")
+
+    if args.list:
+        return show_all(webhook)
 
     if args.test:
         ok = discord_post(webhook, {"content": "✅ 2016LYFE monitor is connected. New listings will show up here."})
@@ -724,15 +860,7 @@ def run(args, webhook):
     seen = load_json(SEEN_FILE, {})
     first_run = not seen
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    to_post = []
-    for key, it in found.items():
-        old = seen.get(key)
-        if old is None:
-            to_post.append({"item": it})
-        elif it["price_num"] and old.get("price_num") and it["price_num"] < old["price_num"] - 0.01:
-            to_post.append({"item": it, "note": f"📉 Price drop: was {old.get('price')}"})
-        seen[key] = {"title": it["title"], "price": it["price"], "price_num": it["price_num"],
-                     "url": it["url"], "first_seen": (old or {}).get("first_seen", now), "last_seen": now}
+    to_post = decide_posts(found, seen, now)
 
     if first_run and args.no_backfill:
         log(f"First run: remembered {len(found)} listings without posting.")
@@ -740,7 +868,7 @@ def run(args, webhook):
                                           f"only new ones and price drops will be posted from now on."})
     elif to_post:
         header = (f"🧥 **{len(to_post)} 2016LYFE listings found** (first run - everything currently for sale)"
-                  if first_run else f"🆕 **{len(to_post)} new 2016LYFE listing(s) / price drop(s)**")
+                  if first_run else f"🆕 **{len(to_post)} new 2016LYFE listing(s) / price change(s)**")
         log(f"Posting {len(to_post)} to Discord")
         post_items(webhook, to_post, header)
     else:
