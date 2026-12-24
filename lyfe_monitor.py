@@ -677,6 +677,13 @@ def same_listing_key(it):
     return f"{it.get('key', '').split(':')[0]}|{title}|{it.get('price') or ''}"
 
 
+def remember_details(entry, it):
+    """Keep the picture, site and size so the full list can show them later."""
+    for field in ("img", "site", "size"):
+        if it.get(field):
+            entry[field] = it[field]
+
+
 def decide_posts(found, seen, now):
     """Post only listings never seen before and real price changes.
     Every price a listing has ever shown is remembered, so a price that flips back
@@ -694,6 +701,7 @@ def decide_posts(found, seen, now):
             hist = [it["price_num"]] if it["price_num"] else []
             seen[key] = {"title": it["title"], "price": it["price"], "price_num": it["price_num"],
                          "cur": cur, "hist": hist, "url": it["url"], "first_seen": now, "last_seen": now}
+            remember_details(seen[key], it)
             continue
 
         new_p, old_p = it["price_num"], old.get("price_num")
@@ -708,6 +716,7 @@ def decide_posts(found, seen, now):
         if new_p and all(abs(new_p - h) > 0.01 for h in hist):
             hist = (hist + [new_p])[-20:]
         old.update({"title": it["title"], "url": it["url"], "last_seen": now, "cur": cur, "hist": hist})
+        remember_details(old, it)
         if new_p and cur == old.get("cur", cur):
             old.update({"price": it["price"], "price_num": new_p})
         elif not old.get("price"):
@@ -726,10 +735,10 @@ def listing_ok(title):
 
 
 def show_all(webhook):
-    """Post every listing currently for sale, grouped by type, cheapest first."""
+    """Post every listing currently for sale with its picture, grouped by type, cheapest first."""
     seen = load_json(SEEN_FILE, {})
     cutoff = datetime.now(timezone.utc) - timedelta(hours=LIST_MAX_AGE_H)
-    rows, dupes = {}, set()
+    items, dupes = [], set()
     for key, v in seen.items():
         try:
             if datetime.fromisoformat(v["last_seen"]) < cutoff:
@@ -742,44 +751,34 @@ def show_all(webhook):
         if sk in dupes:
             continue
         dupes.add(sk)
-        cat = categorize(v["title"])
-        rows.setdefault(cat, []).append((v.get("price_num") or 0, v, key.split(":")[0]))
-    total = sum(len(r) for r in rows.values())
-    if not total:
+        category, colour = categorize(v["title"])
+        title = re.sub(r"^(about |over )?\d+\s+\w+\s+ago\s*(\([^)]*\))?\s*", "", v["title"], flags=re.I)
+        items.append({"title": title, "url": v["url"], "price": v.get("price"), "price_num": v.get("price_num"),
+                      "size": v.get("size"), "site": v.get("site") or key.split(":")[0],
+                      "category": category, "colour": colour, "img": v.get("img", "")})
+    if not items:
         discord_post(webhook, {"content": "📋 No listings found in the last day and a half."})
         return
     order = {name: i for i, (name, _, _) in enumerate(CATEGORIES)}
-    embeds = []
-    for (name, colour), items in sorted(rows.items(), key=lambda kv: order.get(kv[0][0], 99)):
-        lines = []
-        for _, v, site in sorted(items, key=lambda r: r[0]):
-            title = re.sub(r"^(about |over )?\d+\s+\w+\s+ago\s*(\([^)]*\))?\s*", "", v["title"], flags=re.I)
-            title = title.replace("[", "(").replace("]", ")")[:80]
-            lines.append(f"• [{title}]({v['url']}) - **{v.get('price') or '?'}** · {site}")
-        part, n = "", 1
-        for line in lines:
-            if len(part) + len(line) + 1 > 3900:
-                embeds.append({"title": f"{name} ({len(items)})" + (f" - part {n}" if n > 1 else ""),
-                               "description": part, "color": colour})
-                part, n = "", n + 1
-            part += line + "\n"
-        embeds.append({"title": f"{name} ({len(items)})" + (f" - part {n}" if n > 1 else ""),
-                       "description": part, "color": colour})
-    first = True
-    batch, size = [], 0
-    for e in embeds + [None]:
-        if e is None or (batch and (size + len(e["description"]) > 5500 or len(batch) == 10)):
-            payload = {"embeds": batch}
-            if first:
-                payload["content"] = f"📋 **All {total} 2016LYFE listings for sale right now**"
-                first = False
-            discord_post(webhook, payload)
-            time.sleep(1.2)
-            batch, size = [], 0
-        if e is not None:
-            batch.append(e)
-            size += len(e["description"]) + len(e["title"])
-    log(f"Posted {total} listings to Discord.")
+    items.sort(key=lambda it: (order.get(it["category"], 99), it["price_num"] or 0))
+    counts = {}
+    for it in items:
+        counts[it["category"]] = counts.get(it["category"], 0) + 1
+    summary = " · ".join(f"{name} {n}" for name, n in counts.items())
+    for i in range(0, len(items), 10):
+        embeds = []
+        for it in items[i:i + 10]:
+            e = make_embed(it)
+            e.pop("thumbnail", None)
+            if it["img"]:
+                e["image"] = {"url": it["img"]}   # full-size picture
+            embeds.append(e)
+        payload = {"embeds": embeds}
+        if i == 0:
+            payload["content"] = f"📋 **All {len(items)} 2016LYFE listings for sale right now**\n{summary}"
+        discord_post(webhook, payload)
+        time.sleep(1.2)
+    log(f"Posted {len(items)} listings to Discord ({sum(1 for it in items if it['img'])} with pictures).")
 
 # ----------------------------------------------------------------- main ---
 
