@@ -1,6 +1,6 @@
 {
  "Depop": {
-  "zero_runs": 20,
+  "zero_runs": 21,
   "last_links": 0
  },
  "Vinted US": {
@@ -17,14 +17,14 @@
  },
  "Grailed": {
   "zero_runs": 0,
-  "last_links": 107
+  "last_links": 89
  },
  "Poshmark US": {
   "zero_runs": 0,
-  "last_links": 770
+  "last_links": 768
  },
  "Mercari": {
-  "zero_runs": 20,
+  "zero_runs": 21,
   "last_links": 0
  },
  "Gumtree AU": {
@@ -36,15 +36,15 @@
  },
  "eBay US": {
   "zero_runs": 0,
-  "last_links": 255
+  "last_links": 260
  },
  "eBay AU": {
   "zero_runs": 0,
-  "last_links": 155
+  "last_links": 158
  },
  "eBay UK": {
   "zero_runs": 0,
-  "last_links": 168
+  "last_links": 170
  },
  "eBay CA": {
   "zero_runs": 0,
