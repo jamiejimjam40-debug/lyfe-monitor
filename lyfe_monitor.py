@@ -120,6 +120,8 @@ PROXY_COUNTRY = "us"
 # Sites marked "proxy" block cloud servers (GitHub). When PROXY_SERVER is set they
 # go through the residential proxy, which is billed per GB, so they only search
 # these terms. At home (no proxy set) they go direct like every other site.
+PROXY_EVERY_HOURS = 3  # Depop/Mercari cost proxy data, so they're searched less often than the rest
+
 PROXY_TERMS = [
     "2016lyfe", "smokedope2016", "smokedope", "smokedope2k16", "2016lyfe merch",
     "2016lyfe zip", "2016lyfe tee", "2016lyfe uav", "2016lyfe camo", "smokedope2016 uav",
@@ -434,7 +436,7 @@ TRACKER_RE = re.compile(r"google-analytics|googletagmanager|doubleclick|facebook
                         r"sentry|datadoghq|newrelic|tiktok|snapchat|pinterest|bing\.com|criteo|optimizely", re.I)
 
 
-def plan_pages(terms):
+def plan_pages(terms, use_proxy=True):
     """Which (site, term, via) pages to load in the browser."""
     plan, notes = [], []
     for site in SITES:
@@ -448,7 +450,10 @@ def plan_pages(terms):
                 continue
         if site.get("proxy"):
             if PROXY_SERVER:
-                plan += [(site, t, "proxy") for t in PROXY_TERMS]
+                if use_proxy:
+                    plan += [(site, t, "proxy") for t in PROXY_TERMS]
+                else:
+                    notes.append(f"{site['name']}: not this hour (searched every {PROXY_EVERY_HOURS} hours)")
                 continue
             if ON_CLOUD:
                 notes.append(f"{site['name']}: skipped (blocks cloud servers; add PROXY_SERVER to use the proxy)")
@@ -457,11 +462,11 @@ def plan_pages(terms):
     return plan, notes
 
 
-async def search_everything(terms):
+async def search_everything(terms, use_proxy=True):
     from playwright.async_api import async_playwright
 
     stats = {}
-    plan, notes = plan_pages(terms)
+    plan, notes = plan_pages(terms, use_proxy)
     for n in notes:
         log("  " + n)
     async with async_playwright() as p:
@@ -836,7 +841,13 @@ def run(args, webhook):
     terms = list(dict.fromkeys(t.strip() for t in terms if t.strip()))
     log(f"Searching {len(terms)} terms x {len(SITES)} sites = {len(terms) * len(SITES)} pages")
 
-    raw, stats = asyncio.run(search_everything(terms))
+    proxy_state = load_json(HEALTH_FILE, {}).get("_proxy", {})
+    try:
+        use_proxy = (datetime.now(timezone.utc) - datetime.fromisoformat(proxy_state["last"])
+                     >= timedelta(hours=PROXY_EVERY_HOURS) - timedelta(minutes=15))
+    except Exception:
+        use_proxy = True
+    raw, stats = asyncio.run(search_everything(terms, use_proxy))
     raw += ebay_api_search(terms if not args.quick else BRAND_TERMS, stats)
     found = {}
     for site, r, term in raw:
@@ -875,6 +886,11 @@ def run(args, webhook):
 
     save_json(SEEN_FILE, seen)
     check_health(webhook, stats)
+    proxy_sites = [s["name"] for s in SITES if s.get("proxy")]
+    if use_proxy and any(stats.get(n, {}).get("raw") for n in proxy_sites):
+        health = load_json(HEALTH_FILE, {})  # only counts once the proxy actually worked
+        health["_proxy"] = {"last": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        save_json(HEALTH_FILE, health)
 
 
 def check_health(webhook, stats):
