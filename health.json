@@ -21,7 +21,7 @@
  },
  "Poshmark US": {
   "zero_runs": 0,
-  "last_links": 813
+  "last_links": 809
  },
  "Mercari": {
   "zero_runs": 0,
@@ -36,19 +36,19 @@
  },
  "eBay US": {
   "zero_runs": 0,
-  "last_links": 259
+  "last_links": 252
  },
  "eBay AU": {
   "zero_runs": 0,
-  "last_links": 157
+  "last_links": 158
  },
  "eBay UK": {
   "zero_runs": 0,
-  "last_links": 172
+  "last_links": 169
  },
  "eBay CA": {
   "zero_runs": 0,
-  "last_links": 160
+  "last_links": 161
  },
  "_proxy": {
   "last": "2026-12-26T22:39:37+00:00"
