@@ -17,15 +17,15 @@
  },
  "Grailed": {
   "zero_runs": 0,
-  "last_links": 39
+  "last_links": 46
  },
  "Poshmark US": {
   "zero_runs": 0,
-  "last_links": 762
+  "last_links": 813
  },
  "Mercari": {
   "zero_runs": 0,
-  "last_links": 29
+  "last_links": 94
  },
  "Gumtree AU": {
   "zero_runs": 1,
@@ -36,7 +36,7 @@
  },
  "eBay US": {
   "zero_runs": 0,
-  "last_links": 258
+  "last_links": 257
  },
  "eBay AU": {
   "zero_runs": 0,
@@ -44,13 +44,13 @@
  },
  "eBay UK": {
   "zero_runs": 0,
-  "last_links": 168
+  "last_links": 174
  },
  "eBay CA": {
   "zero_runs": 0,
-  "last_links": 159
+  "last_links": 160
  },
  "_proxy": {
-  "last": "2026-12-27T10:54:17+00:00"
+  "last": "2026-12-27T13:54:13+00:00"
  }
 }
