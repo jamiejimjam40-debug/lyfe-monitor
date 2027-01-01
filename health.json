@@ -9,7 +9,7 @@
  },
  "Vinted UK": {
   "zero_runs": 0,
-  "last_links": 40
+  "last_links": 70
  },
  "Vinted EU": {
   "zero_runs": 0,
@@ -17,11 +17,11 @@
  },
  "Grailed": {
   "zero_runs": 0,
-  "last_links": 29
+  "last_links": 44
  },
  "Poshmark US": {
   "zero_runs": 0,
-  "last_links": 760
+  "last_links": 766
  },
  "Mercari": {
   "zero_runs": 0,
@@ -36,19 +36,19 @@
  },
  "eBay US": {
   "zero_runs": 0,
-  "last_links": 255
+  "last_links": 259
  },
  "eBay AU": {
   "zero_runs": 0,
-  "last_links": 154
+  "last_links": 153
  },
  "eBay UK": {
   "zero_runs": 0,
-  "last_links": 166
+  "last_links": 168
  },
  "eBay CA": {
   "zero_runs": 0,
-  "last_links": 157
+  "last_links": 156
  },
  "_proxy": {
   "last": "2027-01-01T07:12:03+00:00"
